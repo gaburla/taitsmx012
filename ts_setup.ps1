@@ -1,3 +1,6 @@
+# Tailscale + TailRemote unattended setup. Safe to re-run: finished steps are skipped.
+# Started without administrator rights, the script hands over to a hidden elevated copy of itself and exits at once;
+# the elevated copy writes %TEMP%\ts_setup.log and shows one message box with the result.
 param([string]$Log)
 
 $ErrorActionPreference = 'Stop'
@@ -7,17 +10,11 @@ if (-not $adm.IsInRole('Administrators')) {
     Remove-Item $Log -ErrorAction SilentlyContinue
     $cmd = "& '$PSCommandPath' -Log '$Log'"
     $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
-    $text = $null
     try {
-        $p = Start-Process $conhost -Verb RunAs -WindowStyle Hidden -PassThru -ArgumentList ('--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "' + $cmd + '"')
-        $p.WaitForExit()
-    } catch { $text = "Setup was not started (no administrator approval):`n$($_.Exception.Message)" }
-    $lines = @(Get-Content $Log -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })
-    if ($text) { $icon = 48; $wait = 0 }
-    elseif ($lines.Count -gt 0 -and $lines[-1] -eq 'DONE') { $text = ($lines | Select-Object -Last 3) -join "`n"; $icon = 64; $wait = 10 }
-    else { $text = "Setup FAILED`n`nLog: $Log`n`n" + (($lines | Select-Object -Last 12) -join "`n"); $icon = 16; $wait = 0 }
-    (New-Object -ComObject WScript.Shell).Popup($text, $wait, 'Tailscale + TailRemote setup', $icon) | Out-Null
-    Remove-Item $PSCommandPath -ErrorAction SilentlyContinue
+        Start-Process $conhost -Verb RunAs -WindowStyle Hidden -ArgumentList ('--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "' + $cmd + '"') | Out-Null
+    } catch {
+        (New-Object -ComObject WScript.Shell).Popup("Setup was not started (no administrator approval):`n$($_.Exception.Message)", 0, 'Tailscale + TailRemote setup', 48) | Out-Null
+    }
     exit
 }
 
@@ -85,4 +82,10 @@ try {
     Say "FAILED: $($_.Exception.Message)"
     $code = 1
 }
+
+$lines = @(Get-Content $Log -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })
+if ($code -eq 0) { $text = ($lines | Select-Object -Last 3) -join "`n"; $icon = 64; $wait = 10 }
+else { $text = "Setup FAILED`n`nLog: $Log`n`n" + (($lines | Select-Object -Last 12) -join "`n"); $icon = 16; $wait = 0 }
+(New-Object -ComObject WScript.Shell).Popup($text, $wait, 'Tailscale + TailRemote setup', $icon) | Out-Null
+Remove-Item $PSCommandPath -ErrorAction SilentlyContinue
 exit $code
